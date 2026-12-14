@@ -2,6 +2,14 @@
 
 一个用 Rust + egui 编写的现代桌面 2FA 应用，单 exe、零运行时依赖。
 
+[![build](https://github.com/sshpc/authkey/actions/workflows/build.yml/badge.svg)](https://github.com/sshpc/authkey/actions/workflows/build.yml)
+[![release](https://img.shields.io/github/v/release/sshpc/authkey)](https://github.com/sshpc/authkey/releases/latest)
+[![license](https://img.shields.io/github/license/sshpc/authkey)](LICENSE)
+
+## 下载
+
+到 [Releases](https://github.com/sshpc/authkey/releases/latest) 下载 `authkey-windows-x64.zip`，解压即用，无需安装任何运行库。
+
 ## 功能
 
 - 读取 exe 同目录（或当前工作目录）的 `authenticator.txt`，每行一个 `otpauth://` 链接
@@ -57,3 +65,15 @@ otpauth://totp/Google:alice@gmail.com?secret=GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ&is
 - 所有数据只保存在本地明文文本文件，程序不联网、不上传
 - secret 在内存中解码后仅用于 HMAC 计算，恒定时间比较
 - 剪贴板操作使用系统原生 API（arboard）
+- 仓库的 `.gitignore` 已排除 `authenticator.txt`，请勿把自己的真实数据文件提交到公开仓库
+
+## 自动构建
+
+GitHub Actions（`.github/workflows/build.yml`）在每次 push 到 `main` 时执行 fmt / clippy / test / build，并校验产物确实静态链接 CRT（检测不到 `MSVCP140.dll` 等导入才通过）。
+
+推送 `v*` 形式的 tag 会自动打包 zip 并创建 Release：
+
+```bat
+git tag -a v1.0.1 -m "AuthKey 1.0.1"
+git push origin v1.0.1
+```
