@@ -1,0 +1,126 @@
+name: build
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: always
+  RUST_BACKTRACE: 1
+
+jobs:
+  build:
+    name: Build (Windows x64)
+    runs-on: windows-latest
+    permissions:
+      contents: write
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+          components: rustfmt, clippy
+
+      - name: Cache cargo registry and target
+        uses: Swatinem/rust-cache@v2
+        with:
+          # 缓存 key 与 Cargo.lock 绑定，依赖不变时命中
+          shared-key: windows-x64-release
+
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+        continue-on-error: true
+
+      - name: Clippy
+        run: cargo clippy --release --all-targets -- -D warnings
+        continue-on-error: true
+
+      - name: Run tests
+        run: cargo test --release --all-targets
+
+      - name: Build release binary
+        run: cargo build --release --locked --target x86_64-pc-windows-msvc
+
+      - name: Verify binary is self-contained
+        shell: pwsh
+        run: |
+          $exe = "target/x86_64-pc-windows-msvc/release/authkey.exe"
+          if (-not (Test-Path $exe)) { throw "未找到构建产物 $exe" }
+          $item = Get-Item $exe
+          "产物: $($item.FullName)"
+          "大小: {0:N2} MB" -f ($item.Length / 1MB)
+
+          # 读取 PE 头，确认静态链接 CRT（无 MSVCP/VCRUNTIME 导入）
+          $bytes = [System.IO.File]::ReadAllBytes($exe)
+          $text = [System.Text.Encoding]::ASCII.GetString($bytes)
+          $dynamicCrt = @('MSVCP140.dll','VCRUNTIME140.dll','VCRUNTIME140_1.dll') |
+            Where-Object { $text.Contains($_) }
+          if ($dynamicCrt) {
+            throw "检测到动态 CRT 依赖，exe 不再是零依赖: $($dynamicCrt -join ', ')"
+          }
+          "✓ 未检测到 VC++ 运行库依赖，单文件零依赖"
+
+          # 输出 SHA256 供 release 说明使用
+          $hash = (Get-FileHash $exe -Algorithm SHA256).Hash.ToLower()
+          "SHA256: $hash"
+          "SHA256=$hash" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: authkey-windows-x64
+          path: target/x86_64-pc-windows-msvc/release/authkey.exe
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Package release zip
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        run: |
+          $stage = "dist/authkey"
+          New-Item -ItemType Directory -Force -Path $stage | Out-Null
+          Copy-Item "target/x86_64-pc-windows-msvc/release/authkey.exe" $stage
+          Copy-Item "authenticator.example.txt" $stage
+          Copy-Item "README.md" $stage
+          Compress-Archive -Path "$stage/*" -DestinationPath "dist/authkey-windows-x64.zip" -Force
+          Get-Item "dist/authkey-windows-x64.zip" | Select-Object Name, Length
+
+      - name: Create GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          name: AuthKey ${{ github.ref_name }}
+          draft: false
+          prerelease: false
+          generate_release_notes: true
+          body: |
+            ## AuthKey ${{ github.ref_name }}
+
+            Windows 桌面 2FA 验证码管理器，单 exe、零运行时依赖。
+
+            ### 下载
+            - `authkey-windows-x64.zip` — 解压即用（含示例数据文件与说明）
+            - `authkey.exe` — 单文件本体
+
+            ### 使用
+            1. 把 `authkey.exe` 放到任意目录
+            2. 同目录放 `authenticator.txt`，每行一个 `otpauth://` 链接
+            3. 双击运行，验证码每 30 秒自动刷新
+
+            ### 校验
+            ```
+            SHA256: ${{ env.SHA256 }}
+            ```
+
+            > 所有数据仅保存在本地明文文件，程序不联网、不上传。
+          files: |
+            dist/authkey-windows-x64.zip
+            target/x86_64-pc-windows-msvc/release/authkey.exe

@@ -1,0 +1,7 @@
+# AuthKey 2FA 数据文件示例
+# 每行一个 otpauth:// 链接，# 开头为注释
+# 复制此文件为 authenticator.txt 即可使用（下面的 secret 仅用于演示）
+
+otpauth://totp/GitHub:demo@example.com?secret=JBSWY3DPEHPK3PXP&issuer=GitHub&algorithm=SHA1&digits=6&period=30
+otpauth://totp/Google:alice@gmail.com?secret=GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ&issuer=Google&algorithm=SHA1&digits=6&period=30
+otpauth://totp/Microsoft:bob@outlook.com?secret=JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP&issuer=Microsoft&algorithm=SHA1&digits=6&period=30
